@@ -1,0 +1,86 @@
+#!/usr/bin/env python3
+"""Build the Ubuntu release archive and its SHA-256 checksum."""
+import hashlib
+import json
+import platform
+import shutil
+import subprocess
+import tarfile
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+TARGET = "x86_64-unknown-linux-gnu"
+
+
+def output(*command):
+    return subprocess.check_output(command, cwd=ROOT, text=True).strip()
+
+
+def copy_notices(metadata, destination):
+    destination.mkdir()
+    for package in metadata["packages"]:
+        if not package["source"]:
+            continue
+        crate = Path(package["manifest_path"]).parent
+        folder = destination / f"{package['name']}-{package['version']}"
+        folder.mkdir()
+        (folder / "source.txt").write_text(
+            f"https://crates.io/crates/{package['name']}/{package['version']}\n"
+            f"License: {package['license'] or package['license_file']}\n"
+        )
+        for path in crate.iterdir():
+            if path.name.upper().startswith(("LICENSE", "LICENCE", "COPYING", "COPYRIGHT", "NOTICE", "UNLICENSE")):
+                if path.is_file():
+                    shutil.copyfile(path, folder / path.name)
+                elif path.is_dir():
+                    shutil.copytree(path, folder / path.name)
+    rust = Path(output("rustc", "--print", "sysroot")) / "share/doc/rust"
+    shutil.copytree(rust / "licenses", destination / "rust/licenses")
+    shutil.copyfile(rust / "COPYRIGHT-library.html", destination / "rust/COPYRIGHT-library.html")
+
+
+def public_tar_info(member):
+    member.uid = member.gid = 0
+    member.uname = member.gname = ""
+    return member
+
+
+def main():
+    distro = platform.freedesktop_os_release()
+    if (distro["ID"], distro["VERSION_ID"], platform.machine()) != ("ubuntu", "24.04", "x86_64"):
+        raise SystemExit("Build this release on Ubuntu 24.04 x86_64.")
+    metadata = json.loads(output("cargo", "metadata", "--locked", "--format-version", "1",
+                                 "--filter-platform", TARGET))
+    project = next(p for p in metadata["packages"] if p["id"] == metadata["resolve"]["root"])
+    version = project["version"]
+    subprocess.run(["cargo", "build", "--release", "--locked", "--target", TARGET], cwd=ROOT, check=True)
+    binary = Path(metadata["target_directory"]) / TARGET / "release/clippo"
+    if output(str(binary), "--version") != f"clippo {version}":
+        raise SystemExit("Built binary version differs from Cargo.toml.")
+    name = f"clippo-{version}-ubuntu-24.04-x86_64"
+    dist = ROOT / "dist"
+    dist.mkdir(exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=dist) as temp:
+        root = Path(temp) / name
+        (root / "bin").mkdir(parents=True)
+        (root / "scripts").mkdir()
+        shutil.copy2(binary, root / "bin/clippo")
+        shutil.copy2(ROOT / "scripts/install", root / "scripts/install")
+        shutil.copytree(ROOT / "extension", root / "extension", ignore=shutil.ignore_patterns("gschemas.compiled"))
+        for item in ("README.md", "LICENSE"):
+            shutil.copyfile(ROOT / item, root / item)
+        shutil.copytree(ROOT / "docs/images", root / "docs/images")
+        copy_notices(metadata, root / "notices")
+        archive = Path(temp) / f"{name}.tar.gz"
+        with tarfile.open(archive, "w:gz") as tar:
+            tar.add(root, arcname=name, filter=public_tar_info)
+        checksum = Path(temp) / "SHA256SUMS"
+        checksum.write_text(f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n")
+        archive.replace(dist / archive.name)
+        checksum.replace(dist / checksum.name)
+    print(dist / archive.name)
+
+
+if __name__ == "__main__":
+    main()

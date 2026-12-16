@@ -1,0 +1,9 @@
+{
+  "uuid": "clippo@local",
+  "name": "Clippo",
+  "url": "https://github.com/mhtmhn/clippo",
+  "description": "Capture clipboard history and open Clippo at the pointer.",
+  "shell-version": ["46"],
+  "settings-schema": "org.gnome.shell.extensions.clippo",
+  "version": 2
+}

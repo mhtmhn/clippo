@@ -1,0 +1,8 @@
+<schemalist>
+  <schema id="org.gnome.shell.extensions.clippo" path="/org/gnome/shell/extensions/clippo/">
+    <key name="toggle-history" type="as">
+      <default>['&lt;Control&gt;grave']</default>
+      <summary>Open Clippo at the pointer</summary>
+    </key>
+  </schema>
+</schemalist>

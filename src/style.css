@@ -1,0 +1,39 @@
+/* GTK supplies the font, foreground, icons, focus rings and selection colors. */
+window.clippo { background: transparent; }
+.clippo .panel { border-radius: 12px; }
+.clippo headerbar {
+    background-image: none;
+    background-color: alpha(@theme_bg_color, HEADER_ALPHA);
+    border: 0;
+    box-shadow: none;
+    min-height: 42px;
+    padding: 0 10px;
+}
+.clippo .surface { background-color: alpha(@theme_base_color, BODY_ALPHA); }
+/* The entry adds a second translucent layer over the history surface. */
+.clippo .search {
+    margin: 9px 12px 6px;
+    min-height: 32px;
+    background-image: none;
+    background-color: alpha(@theme_base_color, .50);
+}
+.clippo button {
+    background-image: none;
+    background-color: alpha(currentColor, .12);
+    border-color: transparent;
+    box-shadow: none;
+}
+.clippo button:hover { background-color: alpha(currentColor, .20); }
+.clippo button:active,
+.clippo button:checked,
+.clippo button.keyboard-activating { background-color: alpha(currentColor, .28); }
+.clippo button:disabled { background-color: alpha(currentColor, .05); }
+.clippo .current { padding: 3px 12px 7px; }
+.clippo .current image { color: @theme_selected_bg_color; }
+.clippo .history { background: transparent; }
+.clippo .history row { padding: 5px 12px; }
+.clippo .meta, .clippo .footer { font-size: .84em; }
+.clippo .meta, .clippo .handle { opacity: .78; }
+.clippo .empty { margin: 38px 14px; }
+.clippo .footer button { min-height: 20px; padding: 1px 6px; }
+.clippo .footer { padding: 5px 12px; min-height: 22px; border-top: 1px solid alpha(currentColor,.15); }

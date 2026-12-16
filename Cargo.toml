@@ -1,0 +1,20 @@
+[package]
+name = "clippo"
+version = "0.2.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/mhtmhn/clippo"
+readme = "README.md"
+description = "A local clipboard history for the GNOME desktop"
+
+[dependencies]
+anyhow = "1"
+blake3 = "1"
+fs2 = "0.4"
+gtk = { package = "gtk4", version = "0.9", features = ["v4_12"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp"] }
+rusqlite = { version = "0.32", features = ["bundled", "functions"] }
+tempfile = "3"
+
+[profile.release]
+strip = true

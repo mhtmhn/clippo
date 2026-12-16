@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+"""Check the downloadable archive and install it twice in a disposable GNOME user environment."""
+import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+if len(sys.argv) != 2:
+    raise SystemExit("Usage: scripts/test-release path/to/clippo-VERSION-ubuntu-24.04-x86_64.tar.gz")
+archive = Path(sys.argv[1]).resolve()
+subprocess.run(["sha256sum", "--check", "SHA256SUMS"], cwd=archive.parent, check=True)
+with tempfile.TemporaryDirectory(prefix="clippo-install-") as temp:
+    root = Path(temp)
+    subprocess.run(["tar", "-xzf", archive, "-C", root], check=True)
+    bundle = root / archive.name.removesuffix(".tar.gz")
+    env = dict(os.environ)
+    for key, name in (("HOME", "home"), ("XDG_DATA_HOME", "data"), ("XDG_CONFIG_HOME", "config"),
+                      ("XDG_CACHE_HOME", "cache"), ("XDG_RUNTIME_DIR", "run")):
+        path = root / name
+        path.mkdir(mode=0o700)
+        env[key] = str(path)
+    for key in ("DISPLAY", "WAYLAND_DISPLAY", "DBUS_SESSION_BUS_ADDRESS", "LD_LIBRARY_PATH"):
+        env.pop(key, None)
+    env.update(PATH="/usr/bin:/bin", GSETTINGS_BACKEND="keyfile")
+
+    def run(*command, stdin=None):
+        return subprocess.run(command, cwd=bundle, env=env, check=True, input=stdin,
+                              text=True, stdout=subprocess.PIPE).stdout.strip()
+
+    binary = root / "home/.local/bin/clippo"
+    run("dbus-run-session", "--", "./scripts/install")
+    assert run(binary, "--version") == f"clippo {bundle.name.split('-')[1]}"
+    assert run(binary, "stats") == "0 items, 0 payload bytes"
+    run(binary, "capture", "text/plain", stdin="Hello from Clippo")
+    run("dbus-run-session", "--", "./scripts/install")
+    assert run(binary, "stats") == "1 items, 17 payload bytes"
+    data = root / "data"
+    assert (data / "applications/io.github.clippo.Clippo.desktop").is_file()
+    extension = data / "gnome-shell/extensions/clippo@local"
+    assert (extension / "extension.js").is_file()
+    assert (extension / "schemas/gschemas.compiled").is_file()
+    assert "clippo@local" in run("gsettings", "get", "org.gnome.shell", "enabled-extensions")
+    assert "grave" in run("gsettings", "--schemadir", extension / "schemas",
+                          "get", "org.gnome.shell.extensions.clippo", "toggle-history")
+    print("Clean user install and reinstall passed. History survived the update.")

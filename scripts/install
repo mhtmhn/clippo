@@ -1,0 +1,79 @@
+#!/usr/bin/python3
+"""Build and install Clippo for the current GNOME user."""
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+
+from gi.repository import Gio
+
+PROJECT = Path(__file__).resolve().parents[1]
+UUID = "clippo@local"
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--binary", type=Path, help="install an existing Clippo release binary")
+args = parser.parse_args()
+binary = args.binary
+bundled = PROJECT / "bin/clippo"
+if binary is None and bundled.is_file():
+    binary = bundled
+if binary is None:
+    cargo = shutil.which("cargo") or str(Path.home() / ".cargo/bin/cargo")
+    subprocess.run([cargo, "build", "--release", "--locked"], cwd=PROJECT, check=True)
+    metadata = subprocess.check_output([cargo, "metadata", "--format-version=1", "--no-deps"],
+                                       cwd=PROJECT, text=True)
+    binary = Path(json.loads(metadata)["target_directory"]) / "release/clippo"
+
+def install_file(source, dest, mode):
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=dest.parent, delete=False) as tmp:
+        name = Path(tmp.name)
+    try:
+        shutil.copyfile(source, name)
+        name.chmod(mode)
+        name.replace(dest)
+    finally:
+        name.unlink(missing_ok=True)
+
+data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local/share")
+exe = Path.home() / ".local/bin/clippo"
+install_file(binary, exe, 0o755)
+extension = data / "gnome-shell/extensions" / UUID
+existing = extension / "extension.js"
+updating = existing.is_file() and existing.read_bytes() != (PROJECT / "extension/extension.js").read_bytes()
+for source in (PROJECT / "extension").rglob("*"):
+    if source.is_file():
+        install_file(source, extension / source.relative_to(PROJECT / "extension"), 0o644)
+subprocess.run(["glib-compile-schemas", "--strict", str(extension / "schemas")], check=True)
+
+apps = data / "applications"
+apps.mkdir(parents=True, exist_ok=True)
+desktop = apps / "io.github.clippo.Clippo.desktop"
+# Desktop Entry Exec quoting is parsed separately from its string escaping.
+command = str(exe).replace("%", "%%")
+for char in ('\\', '"', '$', '`'):
+    command = command.replace(char, '\\' + char)
+command = command.replace('\\', '\\\\')
+desktop.write_text('[Desktop Entry]\nType=Application\nName=Clippo\nComment=Search clipboard history\n'
+                   f'Exec="{command}"\nIcon=edit-paste\nTerminal=false\nCategories=Utility;GTK;\n')
+
+settings = Gio.Settings.new("org.gnome.shell")
+disabled = settings.get_strv("disabled-extensions")
+if UUID in disabled:
+    settings.set_strv("disabled-extensions", [name for name in disabled if name != UUID])
+enabled = settings.get_strv("enabled-extensions")
+if UUID not in enabled:
+    settings.set_strv("enabled-extensions", [*enabled, UUID])
+Gio.Settings.sync()
+print(f"Installed {exe}")
+result = subprocess.run(["gnome-extensions", "list", "--enabled"], capture_output=True, text=True)
+if updating and UUID in result.stdout.splitlines():
+    print("Sign out and back in to load the updated Clippo app and GNOME extension.")
+elif UUID in result.stdout.splitlines():
+    print("Clippo is enabled. Press Ctrl + grave to open history.")
+else:
+    print("Sign out and back in for GNOME to load Clippo for the first time.")
+    if settings.get_boolean("disable-user-extensions"):
+        print("Enable user extensions in the Extensions app to activate capture and the shortcut.")
